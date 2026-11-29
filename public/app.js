@@ -67,6 +67,32 @@ if (term.textarea) {
   }
 }
 
+// Phone dictation (iOS) streams its guesses: it selects the previous guess in xterm's hidden
+// textarea and types the new one over it ("bu" -> "but" -> "but dictation"), then makes a final
+// pass over the whole phrase. xterm.js sends every insert as new text, so the shell got each
+// guess in turn. Turn "replace the selection at the end of the textarea" into backspaces plus
+// the new text. (Only text at the end maps onto the shell's line; anything else is left to xterm.)
+if (term.textarea) {
+  const ta = term.textarea;
+  let replace = null;
+  termEl.addEventListener('beforeinput', (e) => {
+    replace = null;
+    if (e.target !== ta || e.inputType !== 'insertText' || e.data == null) return;
+    const { selectionStart: start, selectionEnd: end, value } = ta;
+    if (start < end && end === value.length) {
+      replace = { del: [...value.slice(start, end)].length, data: e.data };
+    }
+  }, true);
+  // Capture phase on an ancestor runs before xterm's own listener on the textarea.
+  termEl.addEventListener('input', (e) => {
+    if (e.target !== ta || !replace) return;
+    e.stopPropagation();
+    const { del, data } = replace;
+    replace = null;
+    term.input('\x7f'.repeat(del) + data);
+  }, true);
+}
+
 fit.fit();
 term.focus();
 new ResizeObserver(() => fit.fit()).observe(termEl);
